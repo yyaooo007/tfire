@@ -123,6 +123,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let home = NSHomeDirectory()
         watcher = FSWatcher(paths: [home + "/.claude/projects", home + "/.codex/sessions",
                                     home + "/.workbuddy/projects", home + "/.gemini/tmp",
+                                    home + "/.gemini/antigravity/brain",
+                                    home + "/.gemini/antigravity-cli/brain",
+                                    home + "/.gemini/antigravity-ide/brain",
                                     home + "/Library/Caches/com.google.GeminiMacOS/Gemini"]) { [weak self] in
             self?.store.refresh()
         }

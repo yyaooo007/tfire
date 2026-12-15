@@ -20,6 +20,7 @@ macOS 菜单栏小工具：一团火焰加今天的 token 数。点开看 Claude
 - Codex（桌面 App 与 CLI）：`~/.codex/sessions/**/*.jsonl`，归档 `~/.codex/archived_sessions/*.jsonl.zst`（需要 zstd）
 - WorkBuddy：`~/.workbuddy/projects/*/*.jsonl`（含各模型订阅额度）
 - Gemini CLI：`~/.gemini/tmp/*/chats/*.json`（真实 token）
+- Antigravity（桌面 App / CLI / IDE）：`~/.gemini/antigravity*/brain/*/.system_generated/logs/transcript.jsonl`（真实 token，含 5 小时窗口倒计时与近 7 日统计）
 - Gemini 桌面 App：`~/Library/Caches/com.google.GeminiMacOS/Gemini/*/ChatInfo2.store`（只有消息数、对话数；App 的 token 在 Google 服务器上，本机没有）和它日志里的超额状态
 
 索引缓存：`~/Library/Application Support/Tfire/cache.json`（删掉即重建）。

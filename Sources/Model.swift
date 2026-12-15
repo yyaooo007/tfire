@@ -70,6 +70,17 @@ struct GeminiActivity: Sendable {
     var quotaT: Double = 0
 }
 
+/// Rolling 5h and 7d local token activity for Gemini / Antigravity sessions.
+struct AntigravityWindow: Sendable {
+    var tokens5h = 0
+    var active5h = 0
+    var calls5h = 0
+    var resetsAt5h: Double?
+    var tokens7d = 0
+    var active7d = 0
+    var calls7d = 0
+}
+
 struct FileState: Codable, Sendable {
     var agent: Agent
     var path: String
@@ -80,6 +91,7 @@ struct FileState: Codable, Sendable {
     var fromZst: Bool
     var codexModel: String?
     var codexPrevTotal: Int?
+    var agModel: String?
     var limits: CodexLimits?
     var quotas: [String: ModelQuota]?
 }
@@ -135,6 +147,7 @@ struct Snapshot: Sendable {
     var scanSeconds = 0.0
     var wbQuotas: [NamedQuota] = []   // WorkBuddy per-model quotas still inside their window
     var gemini = GeminiActivity()
+    var agWindow = AntigravityWindow()
     var days: [Int: DayStat] = [:]    // every day that has any record
     var todayKey = 0
     var firstDay: Int?                // earliest day with a record
@@ -155,6 +168,10 @@ func aggregate(_ cache: Cache, gemini: [GMsg]? = nil, geminiQuota: (Int, Double)
     snap.todayKey = dayKey(now.timeIntervalSince1970, offset: off)
     var deduped: [String: (Int, Rec)] = [:]
     var wbLatest: [String: ModelQuota] = [:]
+    let nowT = now.timeIntervalSince1970
+    let cut5h = nowT - 5 * 3600
+    let cut7d = nowT - 7 * 86400
+    var agEarliest5h: Double?
 
     func add(_ a: Int, _ r: Rec) {
         let dayAgo = r.t >= todayStart ? 0 : Int((todayStart - r.t) / 86400) + 1
@@ -173,6 +190,19 @@ func aggregate(_ cache: Cache, gemini: [GMsg]? = nil, geminiQuota: (Int, Double)
         if dayAgo == 0 {
             snap.stats[a].periods[0].add(r)
             snap.stats[a].models[0][r.m, default: 0] += v
+        }
+        if a == Agent.gemini.idx {
+            if r.t >= cut7d {
+                snap.agWindow.tokens7d += v
+                snap.agWindow.active7d += r.i + r.o
+                snap.agWindow.calls7d += 1
+            }
+            if r.t >= cut5h {
+                snap.agWindow.tokens5h += v
+                snap.agWindow.active5h += r.i + r.o
+                snap.agWindow.calls5h += 1
+                if agEarliest5h == nil || r.t < agEarliest5h! { agEarliest5h = r.t }
+            }
         }
         let k = dayKey(r.t, offset: off)
         snap.days[k, default: DayStat()].stats[a].add(r)
@@ -206,7 +236,7 @@ func aggregate(_ cache: Cache, gemini: [GMsg]? = nil, geminiQuota: (Int, Double)
     }
     snap.dailyTotalMax = dayTotals.max() ?? 0
     snap.firstDay = snap.days.keys.min()
-    let nowT = now.timeIntervalSince1970
+    if let e = agEarliest5h { snap.agWindow.resetsAt5h = e + 5 * 3600 }
     snap.wbQuotas = wbLatest.filter { $0.value.resetAt > nowT }
         .map { NamedQuota(name: $0.key, q: $0.value) }
         .sorted { $0.q.percent > $1.q.percent }

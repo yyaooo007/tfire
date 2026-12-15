@@ -92,6 +92,16 @@ final class Scanner: @unchecked Sendable {
                 out.append(Candidate(agent: .gemini, path: p, key: p, zst: false))
             }
         }
+        // Antigravity (2.0 / CLI / IDE): ~/.gemini/antigravity*/brain/<conv>/.system_generated/logs/transcript.jsonl
+        for root in [".gemini/antigravity/brain", ".gemini/antigravity-cli/brain", ".gemini/antigravity-ide/brain"] {
+            let brain = home.appendingPathComponent(root).path
+            for conv in (try? fm.contentsOfDirectory(atPath: brain)) ?? [] {
+                let p = brain + "/" + conv + "/.system_generated/logs/transcript.jsonl"
+                if fm.fileExists(atPath: p) {
+                    out.append(Candidate(agent: .gemini, path: p, key: p, zst: false))
+                }
+            }
+        }
         // WorkBuddy: ~/.workbuddy/projects/<project>/<session>.jsonl
         let wb = home.appendingPathComponent(".workbuddy/projects").path
         for d in (try? fm.contentsOfDirectory(atPath: wb)) ?? [] {
@@ -121,10 +131,10 @@ final class Scanner: @unchecked Sendable {
             let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
             let mtime = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
 
-            if c.agent == .gemini {
+            if c.agent == .gemini && c.path.hasSuffix(".json") {
                 if let st = cache.files[c.key], st.size == size, st.mtime == mtime { continue }
                 var st = FileState(agent: .gemini, path: c.path, size: size, mtime: mtime, offset: 0, recs: [],
-                                   fromZst: false, codexModel: nil, codexPrevTotal: nil, limits: nil, quotas: nil)
+                                   fromZst: false, codexModel: nil, codexPrevTotal: nil, agModel: nil, limits: nil, quotas: nil)
                 parseGeminiCLI(&st)
                 cache.files[c.key] = st; changed = true
                 continue
@@ -145,7 +155,7 @@ final class Scanner: @unchecked Sendable {
                 }
             }
             var st = FileState(agent: c.agent, path: c.path, size: size, mtime: mtime, offset: 0,
-                               recs: [], fromZst: c.zst, codexModel: nil, codexPrevTotal: nil, limits: nil,
+                               recs: [], fromZst: c.zst, codexModel: nil, codexPrevTotal: nil, agModel: nil, limits: nil,
                                quotas: nil)
             if c.zst {
                 guard let z = zstdPath, let data = decompress(z, c.path) else { skipped += 1; continue }
@@ -196,6 +206,7 @@ final class Scanner: @unchecked Sendable {
         .claude: [Array("\"usage\"".utf8)],
         .codex: [Array("token_count".utf8), Array("turn_context".utf8)],
         .workbuddy: [Array("\"usage\"".utf8)],
+        .gemini: [Array("\"input_tokens\"".utf8), Array("Model Selection".utf8)],
     ]
 
     /// Parses complete lines; returns the number of bytes consumed (up to the last newline).
@@ -295,8 +306,30 @@ final class Scanner: @unchecked Sendable {
             if r.total > 0 { st.recs.append(r) }
 
         case .gemini:
-            return   // Gemini CLI files are whole JSON documents, read by parseGeminiCLI
+            // Antigravity transcript.jsonl: track model changes + PLANNER_RESPONSE token counts
+            if let text = o["content"] as? String, text.contains("Model Selection") {
+                if let m = extractAntigravityModel(text) { st.agModel = m }
+            }
+            guard (o["type"] as? String) == "PLANNER_RESPONSE" else { return }
+            let inp = int(o["input_tokens"])
+            let cached = int(o["cache_read_tokens"])
+            let out = int(o["output_tokens"])
+            guard inp > 0 || cached > 0 || out > 0 else { return }
+            let ts = parseISO(o["created_at"] as? String) ?? st.mtime
+            let model = st.agModel ?? "antigravity"
+            let r = Rec(t: ts, m: model, i: inp, cr: cached, cw: 0, o: out, id: nil)
+            if r.total > 0 { st.recs.append(r) }
         }
+    }
+
+    private func extractAntigravityModel(_ text: String) -> String? {
+        guard let r = text.range(of: "Model Selection` from ") else { return nil }
+        let tail = text[r.upperBound...]
+        guard let toR = tail.range(of: " to ") else { return nil }
+        let afterTo = tail[toR.upperBound...]
+        let end = afterTo.firstIndex(where: { $0 == "." || $0 == "\n" }) ?? afterTo.endIndex
+        let name = String(afterTo[..<end]).trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? nil : name
     }
 
     /// Gemini CLI session file: {"messages":[{"timestamp","model","tokens":{input,output,cached,thoughts,tool,total}}]}

@@ -87,7 +87,7 @@ struct PanelView: View {
                 row(a, snap, periodTotal: total.total)
                 Hairline()
             }
-            if snap.limits != nil || !snap.wbQuotas.isEmpty || snap.gemini.overQuotaModes != nil {
+            if snap.limits != nil || !snap.wbQuotas.isEmpty || snap.gemini.overQuotaModes != nil || snap.agWindow.calls7d > 0 {
                 quota(snap)
                 Hairline()
             }
@@ -303,6 +303,35 @@ struct PanelView: View {
             }
             ForEach(snap.wbQuotas.prefix(4), id: \.name) { n in
                 Meter(label: "WorkBuddy · " + n.name, used: n.q.percent, resetsAt: n.q.resetAt)
+            }
+            if snap.agWindow.calls7d > 0 {
+                let w = snap.agWindow
+                let nowT = Date().timeIntervalSince1970
+                let resetText: String = {
+                    guard let r = w.resetsAt5h, r > nowT else { return "窗口空闲" }
+                    let rem = Int(r - nowT)
+                    if rem < 60 { return "<1分 释放" }
+                    let h = rem / 3600, m = (rem % 3600) / 60
+                    return h > 0 ? String(format: "%dh%02dm 释放", h, m) : "\(m)分 释放"
+                }()
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Gemini · 5 小时").font(.system(size: 11))
+                    Spacer()
+                    Text(cn(w.active5h))
+                        .font(.system(size: 11, weight: .medium)).monospacedDigit()
+                        .foregroundStyle(Color.primary)
+                    Text(resetText).font(.system(size: 10)).foregroundStyle(.secondary).monospacedDigit()
+                        .frame(width: 78, alignment: .trailing)
+                }
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Gemini · 近 7 日").font(.system(size: 11))
+                    Spacer()
+                    Text(cn(w.active7d))
+                        .font(.system(size: 11, weight: .medium)).monospacedDigit()
+                        .foregroundStyle(Color.primary)
+                    Text("\(w.calls7d) 次调用").font(.system(size: 10)).foregroundStyle(.secondary).monospacedDigit()
+                        .frame(width: 78, alignment: .trailing)
+                }
             }
             if let n = snap.gemini.overQuotaModes {
                 HStack(alignment: .firstTextBaseline) {
